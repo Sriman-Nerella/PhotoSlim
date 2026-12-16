@@ -42,6 +42,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.photoslim.convert.Converter
 import com.photoslim.media.CameraSource
 import com.photoslim.media.OutputPublisher
+import com.photoslim.data.ConversionRecord
+import com.photoslim.util.Permissions
+import java.text.DateFormat
+import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -55,18 +59,19 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        vm.onResume()
+    }
 }
 
-private val permissions = buildList {
-    if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.READ_MEDIA_IMAGES)
-    else add(Manifest.permission.READ_EXTERNAL_STORAGE)
-    add(Manifest.permission.ACCESS_MEDIA_LOCATION)
-}.toTypedArray()
+private val permissions = Permissions.runtime
 
 @Composable
 private fun DebugScreen(vm: DebugViewModel) {
     val s by vm.state.collectAsStateWithLifecycle()
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.refresh() }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.onResume() }
     LaunchedEffect(Unit) { launcher.launch(permissions) }
 
     LazyColumn(
@@ -86,6 +91,7 @@ private fun DebugScreen(vm: DebugViewModel) {
             )
             Text("Output: ${OutputPublisher.OUTPUT_RELATIVE_PATH}", style = MaterialTheme.typography.bodySmall)
         }
+        item { AutoConvertCard(s, vm) }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Quality")
@@ -103,8 +109,15 @@ private fun DebugScreen(vm: DebugViewModel) {
             s.error?.let { Text("Error: $it", color = MaterialTheme.colorScheme.error) }
         }
         if (s.results.isNotEmpty()) {
-            item { Text("Results", fontWeight = FontWeight.Bold) }
+            item { Text("Manual results", fontWeight = FontWeight.Bold) }
             items(s.results) { ResultCard(it) }
+        }
+        if (s.recent.isNotEmpty()) {
+            item {
+                HorizontalDivider()
+                Text("History (latest 20)", fontWeight = FontWeight.Bold)
+            }
+            items(s.recent, key = { "h${it.sourceId}" }) { HistoryRow(it) }
         }
         item {
             HorizontalDivider()
@@ -120,6 +133,54 @@ private fun DebugScreen(vm: DebugViewModel) {
         }
     }
 }
+
+@Composable
+private fun AutoConvertCard(s: DebugViewModel.State, vm: DebugViewModel) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Auto-convert new photos", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                Switch(checked = s.autoConvert, onCheckedChange = vm::setAutoConvert)
+            }
+            if (!s.fullAccess) {
+                Text("Full photo access is required (not \"Select photos\").", color = MaterialTheme.colorScheme.error)
+            }
+            if (s.watermarkSec > 0) {
+                Text("Converting photos taken after ${time(s.watermarkSec * 1000)}", style = MaterialTheme.typography.bodySmall)
+            }
+            val byStatus = s.counts.associateBy { it.status }
+            val done = byStatus[ConversionRecord.DONE]
+            Text(
+                "Converted ${done?.count ?: 0} · Failed ${byStatus[ConversionRecord.FAILED]?.count ?: 0} · " +
+                    "Pending ${(byStatus[ConversionRecord.PENDING]?.count ?: 0) + (byStatus[ConversionRecord.IN_PROGRESS]?.count ?: 0)}",
+            )
+            if (done != null && done.sourceBytes > 0) {
+                Text("${mb(done.sourceBytes)} → ${mb(done.outputBytes)} (saved ${mb(done.sourceBytes - done.outputBytes)})")
+            }
+            if (s.lastScan.isNotBlank()) {
+                Text("Last scan ${time(s.lastScanAt)}: ${s.lastScan}", style = MaterialTheme.typography.bodySmall)
+            }
+            Button(onClick = vm::scanNow, enabled = s.autoConvert) { Text("Scan now") }
+        }
+    }
+}
+
+@Composable
+private fun HistoryRow(r: ConversionRecord) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        val mark = when (r.status) {
+            ConversionRecord.DONE -> "✓"
+            ConversionRecord.FAILED -> "✗"
+            else -> "…"
+        }
+        Text("$mark ${r.sourceName} → ${r.outputName ?: r.status}")
+        val sizes = if (r.outputSize != null) "${mb(r.sourceSize)} → ${mb(r.outputSize)}" else mb(r.sourceSize)
+        Text("$sizes · ${time(r.updatedAt)} · attempts ${r.attempts}", style = MaterialTheme.typography.bodySmall)
+        r.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+private fun time(ms: Long) = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(ms))
 
 @Composable
 private fun ResultCard(o: Converter.Outcome) {

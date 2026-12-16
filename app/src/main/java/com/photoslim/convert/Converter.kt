@@ -29,6 +29,7 @@ class Converter(private val context: Context) {
         data class Success(
             override val sourceName: String,
             val outputName: String?,
+            val outputUri: String?,
             val sourceBytes: Long,
             val outputBytes: Long,
             val width: Int,
@@ -133,6 +134,7 @@ class Converter(private val context: Context) {
             return Outcome.Success(
                 sourceName = name,
                 outputName = published?.displayName,
+                outputUri = published?.uri?.toString(),
                 sourceBytes = bytes.size.toLong(),
                 outputBytes = outputBytes,
                 width = width,

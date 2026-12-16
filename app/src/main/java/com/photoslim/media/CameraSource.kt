@@ -35,12 +35,40 @@ object CameraSource {
         MediaStore.Images.Media.HEIGHT,
     )
 
+    private const val CAMERA_JPEG_SELECTION =
+        "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? AND ${MediaStore.Images.Media.MIME_TYPE} = ?"
+
     /** Newest first. Pending (still being written) items are excluded by MediaStore. */
-    fun latest(resolver: ContentResolver, limit: Int): List<Photo> {
-        val selection = "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? AND ${MediaStore.Images.Media.MIME_TYPE} = ?"
-        val args = arrayOf("$CAMERA_RELATIVE_PATH%", "image/jpeg")
+    fun latest(resolver: ContentResolver, limit: Int): List<Photo> =
+        query(resolver, CAMERA_JPEG_SELECTION, arrayOf("$CAMERA_RELATIVE_PATH%", "image/jpeg"),
+            "${MediaStore.Images.Media.DATE_ADDED} DESC", limit)
+
+    /**
+     * Camera JPEGs added at or after [minDateAddedSec], oldest first. Only JPEGs under
+     * DCIM/Camera are ever returned, so PhotoSlim's own HEIC output can never be picked up.
+     */
+    fun since(resolver: ContentResolver, minDateAddedSec: Long): List<Photo> =
+        query(
+            resolver,
+            "$CAMERA_JPEG_SELECTION AND ${MediaStore.Images.Media.DATE_ADDED} >= ?",
+            arrayOf("$CAMERA_RELATIVE_PATH%", "image/jpeg", minDateAddedSec.toString()),
+            "${MediaStore.Images.Media.DATE_ADDED} ASC",
+            Int.MAX_VALUE,
+        )
+
+    /** Current size of the file on disk (MediaStore's SIZE column can lag behind writes). */
+    fun fileSize(resolver: ContentResolver, uri: Uri): Long? =
+        runCatching { resolver.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull()
+
+    private fun query(
+        resolver: ContentResolver,
+        selection: String,
+        args: Array<String>,
+        sort: String,
+        limit: Int,
+    ): List<Photo> {
         val out = ArrayList<Photo>()
-        resolver.query(collection, projection, selection, args, "${MediaStore.Images.Media.DATE_ADDED} DESC")?.use { c ->
+        resolver.query(collection, projection, selection, args, sort)?.use { c ->
             val iId = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
             val iName = c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
             val iSize = c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
