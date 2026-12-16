@@ -63,6 +63,7 @@ class WatchService : Service() {
         contentResolver.registerContentObserver(
             MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL), true, observer,
         )
+        running = true
         Log.i(TAG, "WatchService started")
     }
 
@@ -117,7 +118,7 @@ class WatchService : Service() {
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_menu_gallery)
+            .setSmallIcon(com.photoslim.R.drawable.ic_stat_photoslim)
             .setContentTitle("Watching for new photos")
             .setContentText(today?.let { "$it converted to HEIC today" } ?: "New camera photos are converted to HEIC")
             .setContentIntent(open)
@@ -131,11 +132,16 @@ class WatchService : Service() {
     override fun onDestroy() {
         contentResolver.unregisterContentObserver(observer)
         scope.cancel()
+        running = false
         Log.i(TAG, "WatchService stopped")
         super.onDestroy()
     }
 
     companion object {
+        /** True while the service is alive in this process (shown on the dashboard). */
+        @Volatile var running = false
+            private set
+
         private const val TAG = "PhotoSlim"
         private const val CHANNEL = "reliable_mode"
         private const val NOTIFICATION_ID = 1002

@@ -66,4 +66,24 @@ interface ConversionDao {
 
     @Query("SELECT * FROM conversions ORDER BY updatedAt DESC LIMIT :limit")
     fun recent(limit: Int): Flow<List<ConversionRecord>>
+
+    /** History list. [statuses] empty = all. Newest first by detection time (stable when redone). */
+    @Query(
+        "SELECT * FROM conversions WHERE (:all OR status IN (:statuses)) " +
+            "ORDER BY sourceDateAddedSec DESC, sourceId DESC LIMIT :limit",
+    )
+    fun history(all: Boolean, statuses: List<String>, limit: Int): Flow<List<ConversionRecord>>
+
+    @Query("SELECT COUNT(*) FROM conversions WHERE status = 'DONE' AND updatedAt >= :since")
+    fun doneSinceFlow(since: Long): Flow<Int>
+
+    @Query("SELECT * FROM conversions WHERE status = 'DONE' ORDER BY updatedAt DESC LIMIT 1")
+    fun lastDone(): Flow<ConversionRecord?>
+
+    /** Puts a FAILED photo back in the queue with a fresh attempt count. */
+    @Query(
+        "UPDATE conversions SET status = 'PENDING', attempts = 0, nextAttemptAt = 0, error = NULL, " +
+            "updatedAt = :now WHERE sourceId = :id AND status = 'FAILED'",
+    )
+    suspend fun retry(id: Long, now: Long): Int
 }

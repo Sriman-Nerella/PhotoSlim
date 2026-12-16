@@ -14,8 +14,8 @@ android {
         // 29: scoped storage, MediaStore RELATIVE_PATH / IS_PENDING. HeifWriter itself needs 28.
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.3.0-phase3"
+        versionCode = 5
+        versionName = "0.5.0-phase5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

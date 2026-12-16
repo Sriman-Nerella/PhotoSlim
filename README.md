@@ -4,9 +4,15 @@ Personal Android utility. It converts the JPEGs saved by the stock Vivo/iQOO cam
 
 The full Phase 1 findings and architecture are in [docs/PLAN.md](docs/PLAN.md).
 
-## Status: Phase 4 (background reliability) done
+## Status: Phase 5 (UI) done
 
-Phases 2–4 are working on an iQOO Neo 10 (Android 17, OriginOS 7). New photos convert automatically. The Compose UI is still the prototype screen; the real UI is Phase 5.
+Phases 2–5 are working on an iQOO Neo 10 (Android 17, OriginOS 7). New photos convert automatically. The app has three tabs:
+
+- **Dashboard:** status with the on/off switch, storage saved, today/converted/pending/failed counts, the latest conversion, and items that need attention.
+- **History:** filter by All, Converted, Failed or Pending; thumbnails; badges (HDR lost, Motion lost, Redone, No GPS); tap a row for details, Open HEIC, and Retry on failures.
+- **Settings:** quality 85/90/95, keep GPS, Reliable mode, start after reboot, Vivo background setup, About, and a manual-convert tool.
+
+Phase 6 (real-device acceptance) is next.
 
 ### How new photos are detected
 Every source below ends in one scan (`work/Scanner.kt`). A Room history row per photo (MediaStore id) means a photo is never converted twice.
