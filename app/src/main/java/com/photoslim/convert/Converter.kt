@@ -45,7 +45,11 @@ class Converter(private val context: Context) {
         data class Failure(override val sourceName: String, val reason: String, val retryable: Boolean) : Outcome
     }
 
-    fun convert(photo: CameraSource.Photo, options: Options): Outcome {
+    /**
+     * @param replaceUri an earlier HEIC of this photo to overwrite in place (the camera
+     *   replaced the source after the first conversion). Null publishes a new file.
+     */
+    fun convert(photo: CameraSource.Photo, options: Options, replaceUri: android.net.Uri? = null): Outcome {
         val started = System.nanoTime()
         val name = photo.displayName
         val notes = ArrayList<String>()
@@ -73,7 +77,7 @@ class Converter(private val context: Context) {
             if (!report.complete) return Outcome.Failure(name, "JPEG looks incomplete (no end marker)", retryable = true)
             if (report.ultraHdr) notes += "Ultra HDR: HDR gain map not kept in HEIC"
             if (report.motionPhoto) notes += "Motion photo: video not kept in HEIC"
-            if (report.trailerBytes > 0 && !report.motionPhoto && !report.ultraHdr) {
+            if (report.trailerBytes >= 1024 && !report.motionPhoto && !report.ultraHdr) {
                 notes += "Camera data after image (${report.trailerBytes / 1024} KB) not kept in HEIC"
             }
 
@@ -128,7 +132,8 @@ class Converter(private val context: Context) {
             // 8. Publish.
             val outputBytes = temp.length()
             val published = if (options.publish) {
-                OutputPublisher.publish(context.contentResolver, temp, name, photo.dateTakenMs)
+                replaceUri?.let { OutputPublisher.replace(context.contentResolver, it, temp, photo.dateTakenMs) }
+                    ?: OutputPublisher.publish(context.contentResolver, temp, name, photo.dateTakenMs)
             } else null
 
             return Outcome.Success(

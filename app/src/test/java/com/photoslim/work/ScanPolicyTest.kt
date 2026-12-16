@@ -3,6 +3,8 @@ package com.photoslim.work
 import com.photoslim.data.ConversionRecord
 import com.photoslim.work.ScanPolicy.Decision
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScanPolicyTest {
@@ -10,30 +12,67 @@ class ScanPolicyTest {
     private val now = 1_800_000_000_000L
     private val oldPhoto = now / 1000 - 60
 
-    private fun rec(status: String, updatedAt: Long = now, nextAttemptAt: Long = 0, attempts: Int = 1) =
-        ConversionRecord(
-            sourceId = 1, sourceName = "IMG.jpg", sourceSize = 10, sourceDateAddedSec = oldPhoto,
-            status = status, attempts = attempts, nextAttemptAt = nextAttemptAt, detectedAt = now, updatedAt = updatedAt,
-        )
+    private val size = 1_000_000L
+    private val mod = oldPhoto
 
-    @Test fun newSettledPhotoIsProcessed() = assertEquals(Decision.PROCESS, ScanPolicy.decide(oldPhoto, null, now))
+    private fun rec(
+        status: String,
+        updatedAt: Long = now,
+        nextAttemptAt: Long = 0,
+        attempts: Int = 1,
+        seenSize: Long = size,
+        seenMod: Long = mod,
+    ) = ConversionRecord(
+        sourceId = 1, sourceName = "IMG.jpg", sourceSize = size, sourceDateAddedSec = oldPhoto,
+        status = status, attempts = attempts, nextAttemptAt = nextAttemptAt, detectedAt = now, updatedAt = updatedAt,
+        seenSize = seenSize, seenModifiedSec = seenMod,
+    )
 
-    @Test fun justCapturedPhotoWaits() = assertEquals(Decision.WAIT, ScanPolicy.decide(now / 1000 - 1, null, now))
+    private fun decide(r: ConversionRecord?, added: Long = oldPhoto, sz: Long = size, m: Long = mod) =
+        ScanPolicy.decide(added, sz, m, r, now)
 
-    @Test fun finishedPhotosAreNeverRedone() {
-        assertEquals(Decision.SKIP, ScanPolicy.decide(oldPhoto, rec(ConversionRecord.DONE), now))
-        assertEquals(Decision.SKIP, ScanPolicy.decide(oldPhoto, rec(ConversionRecord.FAILED), now))
+    @Test fun newSettledPhotoIsProcessed() = assertEquals(Decision.PROCESS, decide(null))
+
+    @Test fun justCapturedPhotoWaits() = assertEquals(Decision.WAIT, decide(null, added = now / 1000 - 1))
+
+    @Test fun unchangedFinishedPhotosAreNotRedone() {
+        assertEquals(Decision.SKIP, decide(rec(ConversionRecord.DONE)))
+        assertEquals(Decision.SKIP, decide(rec(ConversionRecord.FAILED)))
+    }
+
+    /** Real case: Vivo replaced a 0.7 MB quick JPEG with the 5.7 MB processed one, same row. */
+    @Test fun cameraReplacedSourceIsRedone() {
+        assertEquals(Decision.REDO, decide(rec(ConversionRecord.DONE, seenSize = 697_655), sz = 5_737_450))
+        assertEquals(Decision.REDO, decide(rec(ConversionRecord.FAILED, seenSize = 697_655), sz = 5_737_450))
+        assertEquals(Decision.REDO, decide(rec(ConversionRecord.DONE), m = mod + 5))
+    }
+
+    @Test fun legacyRowsCompareSourceSize() {
+        val legacy = rec(ConversionRecord.DONE, seenSize = 0, seenMod = 0)
+        assertEquals(Decision.SKIP, decide(legacy))
+        assertEquals(Decision.REDO, decide(legacy, sz = size + 1))
+    }
+
+    @Test fun oldPhotosAreNotRedone() {
+        val dayOld = now / 1000 - ScanPolicy.REDO_WINDOW_SEC - 1
+        assertEquals(Decision.SKIP, decide(rec(ConversionRecord.DONE, seenSize = 1), added = dayOld))
+    }
+
+    @Test fun quickVersionHoldExpires() {
+        assertTrue(ScanPolicy.holdQuickVersion(true, now / 1000 - 10, now))
+        assertFalse(ScanPolicy.holdQuickVersion(true, now / 1000 - ScanPolicy.QUICK_VERSION_HOLD_SEC, now))
+        assertFalse(ScanPolicy.holdQuickVersion(false, now / 1000 - 10, now))
     }
 
     @Test fun inProgressIsSkippedUntilStale() {
-        assertEquals(Decision.SKIP, ScanPolicy.decide(oldPhoto, rec(ConversionRecord.IN_PROGRESS, updatedAt = now - 60_000), now))
+        assertEquals(Decision.SKIP, decide(rec(ConversionRecord.IN_PROGRESS, updatedAt = now - 60_000)))
         val stale = now - ScanPolicy.STALE_IN_PROGRESS_MS - 1
-        assertEquals(Decision.PROCESS, ScanPolicy.decide(oldPhoto, rec(ConversionRecord.IN_PROGRESS, updatedAt = stale), now))
+        assertEquals(Decision.PROCESS, decide(rec(ConversionRecord.IN_PROGRESS, updatedAt = stale)))
     }
 
     @Test fun pendingRespectsBackoff() {
-        assertEquals(Decision.WAIT, ScanPolicy.decide(oldPhoto, rec(ConversionRecord.PENDING, nextAttemptAt = now + 1000), now))
-        assertEquals(Decision.PROCESS, ScanPolicy.decide(oldPhoto, rec(ConversionRecord.PENDING, nextAttemptAt = now - 1), now))
+        assertEquals(Decision.WAIT, decide(rec(ConversionRecord.PENDING, nextAttemptAt = now + 1000)))
+        assertEquals(Decision.PROCESS, decide(rec(ConversionRecord.PENDING, nextAttemptAt = now - 1)))
     }
 
     @Test fun retryableFailuresGiveUpAfterMaxAttempts() {

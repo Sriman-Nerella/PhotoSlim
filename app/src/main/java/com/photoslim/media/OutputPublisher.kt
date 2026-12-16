@@ -49,6 +49,34 @@ object OutputPublisher {
         }
     }
 
+    /**
+     * Overwrites a HEIC we published earlier, keeping its name and MediaStore row (so no
+     * "_1" duplicate appears). The row is hidden (IS_PENDING) while being rewritten.
+     * Returns null if that row no longer exists, e.g. the user deleted the old HEIC.
+     */
+    fun replace(resolver: ContentResolver, uri: Uri, file: File, dateTakenMs: Long?): Published? {
+        val name = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        } ?: return null
+        val hide = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 1) }
+        if (resolver.update(uri, hide, null, null) != 1) return null
+        try {
+            resolver.openOutputStream(uri, "wt")?.use { out ->
+                file.inputStream().use { it.copyTo(out, 1 shl 16) }
+            } ?: throw IllegalStateException("Cannot open $uri for rewrite")
+            val done = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+                if (dateTakenMs != null) put(MediaStore.Images.Media.DATE_TAKEN, dateTakenMs)
+            }
+            if (resolver.update(uri, done, null, null) != 1) throw IllegalStateException("Could not re-publish $uri")
+            return Published(uri, name)
+        } catch (t: Throwable) {
+            // A half-rewritten file must never become visible.
+            runCatching { resolver.delete(uri, null, null) }
+            throw t
+        }
+    }
+
     data class Existing(val uri: Uri, val displayName: String, val size: Long)
 
     /** A finished (not pending) file named [displayName] in the output folder, or null. */

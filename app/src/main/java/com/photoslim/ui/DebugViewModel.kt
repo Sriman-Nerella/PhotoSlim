@@ -122,7 +122,7 @@ class DebugViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(busy = it.busy + photo.id) }
         val options = Converter.Options(quality = settings.quality, preserveGps = settings.preserveGps)
         viewModelScope.launch {
-            val outcome = runner.run(photo, options, force = true)
+            val outcome = runner.run(photo, options, ConversionRunner.Mode.MANUAL)
             _state.update {
                 it.copy(busy = it.busy - photo.id, results = listOfNotNull(outcome) + it.results)
             }

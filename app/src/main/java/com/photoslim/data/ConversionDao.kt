@@ -39,9 +39,12 @@ interface ConversionDao {
                 ConversionRecord.IN_PROGRESS -> if (existing.updatedAt > staleBefore) return null
             }
         }
+        // A finished row being redone (camera replaced the photo, or a manual run) starts a
+        // fresh attempt count; an unfinished one continues counting towards MAX_ATTEMPTS.
+        val finished = existing?.status == ConversionRecord.DONE || existing?.status == ConversionRecord.FAILED
         val claimed = (existing ?: candidate).copy(
             status = ConversionRecord.IN_PROGRESS,
-            attempts = (existing?.attempts ?: 0) + 1,
+            attempts = if (existing == null || finished) 1 else existing.attempts + 1,
             error = null,
             updatedAt = now,
         )

@@ -227,7 +227,8 @@ private fun HistoryRow(r: ConversionRecord) {
         }
         Text("$mark ${r.sourceName} → ${r.outputName ?: r.status}")
         val sizes = if (r.outputSize != null) "${mb(r.sourceSize)} → ${mb(r.outputSize)}" else mb(r.sourceSize)
-        Text("$sizes · ${time(r.updatedAt)} · attempts ${r.attempts}", style = MaterialTheme.typography.bodySmall)
+        val redone = if (r.revisions > 0) " · redone ×${r.revisions} (camera finished processing)" else ""
+        Text("$sizes · ${time(r.updatedAt)} · attempts ${r.attempts}$redone", style = MaterialTheme.typography.bodySmall)
         r.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
 }

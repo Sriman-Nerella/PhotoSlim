@@ -1,5 +1,6 @@
 package com.photoslim.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -25,6 +26,16 @@ data class ConversionRecord(
     val error: String? = null,
     val detectedAt: Long,
     val updatedAt: Long,
+    /**
+     * Fingerprint of the source as MediaStore reported it when it was converted (SIZE and
+     * DATE_MODIFIED). The camera may replace a photo after saving it (Vivo writes a quick
+     * version first and the processed one later), so a different fingerprint means the
+     * HEIC must be redone. 0 = unknown (rows from before v2: compare size only).
+     */
+    @ColumnInfo(defaultValue = "0") val seenSize: Long = 0,
+    @ColumnInfo(defaultValue = "0") val seenModifiedSec: Long = 0,
+    /** How many times the HEIC was redone because the camera replaced the source. */
+    @ColumnInfo(defaultValue = "0") val revisions: Int = 0,
 ) {
     companion object {
         const val PENDING = "PENDING"

@@ -58,6 +58,13 @@ class JpegInspectorTest {
         assertEquals(bytes.size, JpegInspector.primaryImageEnd(bytes))
     }
 
+    @Test fun vivoStreamInfoMarksFinalVersion() {
+        val final = TestJpeg.jpegWith(null) + "\u0000\u0002streaminfo\u0000".toByteArray(Charsets.ISO_8859_1)
+        assertTrue(JpegInspector.hasVivoStreamInfo(final))
+        assertFalse(JpegInspector.hasVivoStreamInfo(TestJpeg.jpegWith(null)))
+        assertFalse(JpegInspector.hasVivoStreamInfo(ByteArray(0)))
+    }
+
     @Test fun notJpeg() {
         val r = JpegInspector.inspect("hello".toByteArray())
         assertFalse(r.isJpeg); assertFalse(r.complete)

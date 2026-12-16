@@ -2,6 +2,8 @@ package com.photoslim.work
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
+import com.photoslim.convert.JpegInspector
 import android.util.Log
 import com.photoslim.convert.Converter
 import com.photoslim.convert.HeicCapability
@@ -24,6 +26,7 @@ object Scanner {
     private const val TAG = "PhotoSlim"
     private const val MAX_ROUNDS = 10
     private const val STABILITY_WINDOW_MS = 1_500L
+    private const val TAIL_BYTES = 512 * 1024
 
     /** [retryInMs] is set when some photo should be looked at again later. */
     data class Result(val converted: Int, val failed: Int, val retryInMs: Long?)
@@ -61,26 +64,41 @@ object Scanner {
             if (photos.isEmpty()) break
             val records = dao.getAll(photos.map { it.id }).associateBy { it.sourceId }
 
-            val ready = ArrayList<CameraSource.Photo>()
+            val ready = ArrayList<Pair<CameraSource.Photo, ConversionRunner.Mode>>()
             for (p in photos) {
-                when (ScanPolicy.decide(p.dateAddedSec, records[p.id], now)) {
-                    ScanPolicy.Decision.PROCESS -> ready += p
-                    ScanPolicy.Decision.WAIT -> waitMs = minOf(waitMs, retryDelay(p, records[p.id], now))
+                val rec = records[p.id]
+                when (ScanPolicy.decide(p.dateAddedSec, p.size, p.dateModifiedSec, rec, now)) {
+                    ScanPolicy.Decision.PROCESS -> {
+                        // Vivo saves a quick JPEG first and replaces it with the processed one
+                        // later; give the final version a short chance to arrive first.
+                        val hold = rec?.outputUri == null && ScanPolicy.holdQuickVersion(looksQuick(ctx, p), p.dateAddedSec, now)
+                        if (hold) {
+                            waitMs = minOf(waitMs, (p.dateAddedSec + ScanPolicy.QUICK_VERSION_HOLD_SEC) * 1000 - now)
+                        } else {
+                            ready += p to ConversionRunner.Mode.NEW
+                        }
+                    }
+                    ScanPolicy.Decision.REDO -> {
+                        Log.i(TAG, "${p.displayName}: replaced by the camera (${rec?.seenSize} -> ${p.size} bytes), redoing HEIC")
+                        ready += p to ConversionRunner.Mode.REDO
+                    }
+                    ScanPolicy.Decision.WAIT -> waitMs = minOf(waitMs, retryDelay(p, rec, now))
                     ScanPolicy.Decision.SKIP -> Unit
                 }
             }
             if (ready.isEmpty()) break
 
-            // Size must be stable across a short interval (camera may still be writing).
-            val before = ready.associate { it.id to CameraSource.fileSize(ctx.contentResolver, it.uri) }
+            // Size must be stable across a short interval (camera may still be writing), and
+            // MediaStore must have caught up, since its SIZE is the fingerprint we record.
+            val before = ready.associate { (p, _) -> p.id to CameraSource.fileSize(ctx.contentResolver, p.uri) }
             delay(STABILITY_WINDOW_MS)
-            for (p in ready) {
+            for ((p, mode) in ready) {
                 val size = CameraSource.fileSize(ctx.contentResolver, p.uri)
-                if (size == null || size == 0L || size != before[p.id]) {
+                if (size == null || size == 0L || size != before[p.id] || size != p.size) {
                     waitMs = minOf(waitMs, 5_000)
                     continue
                 }
-                when (val outcome = runner.run(p.copy(size = size), options)) {
+                when (val outcome = runner.run(p, options, mode)) {
                     is Converter.Outcome.Success -> converted++
                     is Converter.Outcome.Failure -> {
                         failed++
@@ -110,6 +128,16 @@ object Scanner {
         val strings = uris.map { it.toString() }
         if (strings.any { it.substringAfterLast('/').toLongOrNull() == null }) return false
         return AppDatabase.get(context).conversions().countByOutputUri(strings) == strings.toSet().size
+    }
+
+    private val isVivo = Build.MANUFACTURER.lowercase().let { it.contains("vivo") || it.contains("iqoo") } ||
+        Build.BRAND.lowercase().let { it.contains("vivo") || it.contains("iqoo") }
+
+    /** On Vivo/iQOO: a JPEG without Vivo's "streaminfo" trailer is probably the quick version. */
+    private fun looksQuick(ctx: Context, p: CameraSource.Photo): Boolean {
+        if (!isVivo) return false
+        val tail = CameraSource.readTail(ctx.contentResolver, p.uri, TAIL_BYTES) ?: return false
+        return !JpegInspector.hasVivoStreamInfo(tail)
     }
 
     private fun retryDelay(p: CameraSource.Photo, rec: ConversionRecord?, now: Long): Long =

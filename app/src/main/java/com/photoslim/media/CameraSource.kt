@@ -60,6 +60,18 @@ object CameraSource {
     fun fileSize(resolver: ContentResolver, uri: Uri): Long? =
         runCatching { resolver.openFileDescriptor(uri, "r")?.use { it.statSize } }.getOrNull()
 
+    /** The last [n] bytes of the file (or all of it if smaller), or null if unreadable. */
+    fun readTail(resolver: ContentResolver, uri: Uri, n: Int): ByteArray? = runCatching {
+        resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { input ->
+                val size = pfd.statSize
+                val skip = (size - n).coerceAtLeast(0)
+                input.channel.position(skip)
+                input.readBytes()
+            }
+        }
+    }.getOrNull()
+
     private fun query(
         resolver: ContentResolver,
         selection: String,

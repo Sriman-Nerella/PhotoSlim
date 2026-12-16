@@ -77,6 +77,22 @@ object JpegInspector {
         return null
     }
 
+    private val STREAMINFO = "streaminfo".toByteArray(Charsets.US_ASCII)
+
+    /**
+     * Vivo's processed photos end with a proprietary trailer containing "streaminfo"; the
+     * quick JPEG it saves first (and replaces later) has none. Not every final photo has it
+     * (some camera modes don't), so this only decides whether to wait briefly.
+     * @param tail the last bytes of the file (a few hundred KB is enough)
+     */
+    fun hasVivoStreamInfo(tail: ByteArray): Boolean {
+        outer@ for (i in 0..tail.size - STREAMINFO.size) {
+            for (j in STREAMINFO.indices) if (tail[i + j] != STREAMINFO[j]) continue@outer
+            return true
+        }
+        return false
+    }
+
     private fun containsFtyp(bytes: ByteArray, from: Int): Boolean {
         var i = from
         while (i <= bytes.size - 4) {

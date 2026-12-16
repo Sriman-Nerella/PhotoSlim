@@ -24,6 +24,9 @@ Photos taken before auto-convert was first switched on are left alone (watermark
 - A photo is only converted when it is at least 3 s old, its size is stable for 1.5 s, and the primary JPEG has its end marker.
 - Encoding, publishing and recording the result cannot be cancelled partway (so a job stopped for thermal reasons can't leave a duplicate). A retry first adopts an already-published HEIC.
 - Retryable failures back off 30 s → 2 min → 10 min, then become FAILED. IN_PROGRESS rows older than 10 min (process killed) are taken over.
+- **Vivo's late processing.** Vivo saves a quick ~1 MB JPEG about 1 s after the shot. It overwrites the same file with the processed 4–10 MB version anywhere from 2 s to several minutes later, and sets the modified time back to the shot time. PhotoSlim handles this in two ways:
+  - A fresh JPEG without Vivo's `streaminfo` trailer waits up to 60 s for its final version.
+  - Each conversion records the source's size and modified time. If either changes within 24 h, the HEIC is redone from the new file and overwritten in place (same name and gallery entry; History shows "redone ×N").
 - No HEIC encoder: scans stop and report it. Photos are never marked failed and never saved in another format.
 
 ### Debugging on Vivo

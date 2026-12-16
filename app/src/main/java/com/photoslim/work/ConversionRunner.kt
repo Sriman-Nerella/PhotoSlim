@@ -1,6 +1,7 @@
 package com.photoslim.work
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import com.photoslim.convert.Converter
 import com.photoslim.data.AppDatabase
@@ -21,15 +22,21 @@ import kotlinx.coroutines.withContext
  */
 class ConversionRunner(context: Context) {
 
+    enum class Mode {
+        /** First conversion found by a scan. */
+        NEW,
+        /** The camera replaced the source after it was converted: redo, overwriting the HEIC. */
+        REDO,
+        /** Tapped on the debug screen: convert regardless of history. */
+        MANUAL,
+    }
+
     private val app = context.applicationContext
     private val dao = AppDatabase.get(app).conversions()
     private val converter = Converter(app)
 
-    /**
-     * @param force convert again even if already DONE/FAILED (manual debug conversions).
-     * @return the outcome, or null if the photo was already handled or is being handled.
-     */
-    suspend fun run(photo: CameraSource.Photo, options: Converter.Options, force: Boolean = false): Converter.Outcome? =
+    /** @return the outcome, or null if the photo was already handled or is being handled. */
+    suspend fun run(photo: CameraSource.Photo, options: Converter.Options, mode: Mode = Mode.NEW): Converter.Outcome? =
         lock.withLock {
             val now = System.currentTimeMillis()
             val candidate = ConversionRecord(
@@ -41,66 +48,79 @@ class ConversionRunner(context: Context) {
                 detectedAt = now,
                 updatedAt = now,
             )
-            val claimed = dao.claim(candidate, now, now - ScanPolicy.STALE_IN_PROGRESS_MS, force) ?: return@withLock null
+            val claimed = dao.claim(candidate, now, now - ScanPolicy.STALE_IN_PROGRESS_MS, force = mode != Mode.NEW)
+                ?: return@withLock null
 
             // NonCancellable: once encoding starts, the HEIC may get published, so the record
             // must be written even if the worker is stopped (e.g. a thermal job stop).
-            withContext(NonCancellable + Dispatchers.IO) { convertAndRecord(photo, options, claimed, force) }
+            withContext(NonCancellable + Dispatchers.IO) { convertAndRecord(photo, options, claimed, mode) }
         }
 
     private suspend fun convertAndRecord(
         photo: CameraSource.Photo,
         options: Converter.Options,
         claimed: ConversionRecord,
-        force: Boolean,
+        mode: Mode,
     ): Converter.Outcome? {
-            // A retry after process death may find the HEIC was already published before the
-            // record was updated. Adopt it instead of creating a duplicate.
-            if (!force && claimed.attempts > 1) {
-                val existing = OutputPublisher.findPublished(app.contentResolver, CollisionNamer.heicName(photo.displayName))
-                if (existing != null) {
-                    Log.i(TAG, "${photo.displayName}: output already published, adopting ${existing.displayName}")
-                    dao.update(
-                        claimed.copy(
-                            status = ConversionRecord.DONE,
-                            outputName = existing.displayName,
-                            outputUri = existing.uri.toString(),
-                            outputSize = existing.size,
-                            notes = "Recovered after interruption",
-                            updatedAt = System.currentTimeMillis(),
-                        ),
-                    )
-                    return null
-                }
-            }
+        // Fingerprint of the source as converted: a later change means the camera replaced it.
+        val fingerprinted = claimed.copy(seenSize = photo.size, seenModifiedSec = photo.dateModifiedSec)
 
-            val outcome = converter.convert(photo, options)
-            val done = System.currentTimeMillis()
-            val record = when (outcome) {
-                is Converter.Outcome.Success -> claimed.copy(
+        // A first conversion retried after process death may find its HEIC was published
+        // before the record was updated. Adopt it instead of creating a duplicate.
+        if (mode == Mode.NEW && claimed.outputUri == null && claimed.attempts > 1) {
+            val existing = OutputPublisher.findPublished(app.contentResolver, CollisionNamer.heicName(photo.displayName))
+            if (existing != null) {
+                Log.i(TAG, "${photo.displayName}: output already published, adopting ${existing.displayName}")
+                dao.update(
+                    fingerprinted.copy(
+                        status = ConversionRecord.DONE,
+                        outputName = existing.displayName,
+                        outputUri = existing.uri.toString(),
+                        outputSize = existing.size,
+                        notes = "Recovered after interruption",
+                        updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+                return null
+            }
+        }
+
+        // Any earlier HEIC of this photo is overwritten in place, never duplicated.
+        val replaceUri = claimed.outputUri?.let(Uri::parse)
+        val outcome = converter.convert(photo, options, replaceUri)
+        val done = System.currentTimeMillis()
+        val record = when (outcome) {
+            is Converter.Outcome.Success -> {
+                val notes = buildList {
+                    if (mode == Mode.REDO) add("Re-converted: the camera finished processing this photo")
+                    addAll(outcome.notes)
+                }
+                fingerprinted.copy(
                     status = ConversionRecord.DONE,
                     sourceSize = outcome.sourceBytes,
                     outputName = outcome.outputName,
                     outputUri = outcome.outputUri,
                     outputSize = outcome.outputBytes,
-                    notes = outcome.notes.joinToString("\n").ifBlank { null },
+                    notes = notes.joinToString("\n").ifBlank { null },
                     error = null,
+                    revisions = claimed.revisions + if (mode == Mode.REDO) 1 else 0,
                     updatedAt = done,
                 )
-                is Converter.Outcome.Failure -> {
-                    val status = if (outcome.retryable) ScanPolicy.afterRetryableFailure(claimed.attempts)
-                    else ConversionRecord.FAILED
-                    Log.w(TAG, "${photo.displayName}: ${outcome.reason} -> $status (attempt ${claimed.attempts})")
-                    claimed.copy(
-                        status = status,
-                        error = outcome.reason,
-                        nextAttemptAt = done + ScanPolicy.backoffMs(claimed.attempts),
-                        updatedAt = done,
-                    )
-                }
             }
-            dao.update(record)
-            return outcome
+            is Converter.Outcome.Failure -> {
+                val status = if (outcome.retryable) ScanPolicy.afterRetryableFailure(claimed.attempts)
+                else ConversionRecord.FAILED
+                Log.w(TAG, "${photo.displayName}: ${outcome.reason} -> $status (attempt ${claimed.attempts})")
+                fingerprinted.copy(
+                    status = status,
+                    error = outcome.reason,
+                    nextAttemptAt = done + ScanPolicy.backoffMs(claimed.attempts),
+                    updatedAt = done,
+                )
+            }
+        }
+        dao.update(record)
+        return outcome
     }
 
     companion object {
