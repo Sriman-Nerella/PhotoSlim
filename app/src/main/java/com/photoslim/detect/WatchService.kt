@@ -5,6 +5,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.text.format.DateFormat
+import androidx.core.content.ContextCompat
+import java.util.Date
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -55,6 +60,13 @@ class WatchService : Service() {
         }
     }
 
+    /** Screen turned off: photos held back while the phone was in use can be converted now. */
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (Settings(context).screenOffOnly) scheduleScan("screen-off", 1_000, checkOwnOutput = false)
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -63,6 +75,7 @@ class WatchService : Service() {
         contentResolver.registerContentObserver(
             MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL), true, observer,
         )
+        ContextCompat.registerReceiver(this, screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
         running = true
         Log.i(TAG, "WatchService started")
     }
@@ -117,10 +130,30 @@ class WatchService : Service() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
+        val settings = Settings(this)
+        val paused = settings.isPaused()
+        val waiting = settings.waitingCount
+        val title = when {
+            paused && settings.pausedUntil == Settings.PAUSED_UNTIL_RESUMED -> "Paused"
+            paused -> "Paused until ${DateFormat.getTimeFormat(this).format(Date(settings.pausedUntil))}"
+            else -> "Watching for new photos"
+        }
+        val text = when {
+            waiting > 0 && paused -> "$waiting photo(s) will convert when you resume"
+            waiting > 0 && settings.screenOffOnly -> "$waiting photo(s) will convert when the screen is off"
+            today != null -> "$today converted to HEIC today"
+            else -> "New camera photos are converted to HEIC"
+        }
+        val action = if (paused) {
+            NotificationCompat.Action(0, "Resume", PauseReceiver.intent(this, PauseReceiver.ACTION_RESUME))
+        } else {
+            NotificationCompat.Action(0, "Pause 3 h", PauseReceiver.intent(this, PauseReceiver.ACTION_PAUSE_3H))
+        }
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(com.photoslim.R.drawable.ic_stat_photoslim)
-            .setContentTitle("Watching for new photos")
-            .setContentText(today?.let { "$it converted to HEIC today" } ?: "New camera photos are converted to HEIC")
+            .setContentTitle(title)
+            .setContentText(text)
+            .addAction(action)
             .setContentIntent(open)
             .setOngoing(true)
             .setSilent(true)
@@ -131,6 +164,7 @@ class WatchService : Service() {
 
     override fun onDestroy() {
         contentResolver.unregisterContentObserver(observer)
+        runCatching { unregisterReceiver(screenOff) }
         scope.cancel()
         running = false
         Log.i(TAG, "WatchService stopped")

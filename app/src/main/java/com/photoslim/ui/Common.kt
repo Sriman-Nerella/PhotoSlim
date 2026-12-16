@@ -95,3 +95,5 @@ internal fun Thumbnail(uri: Uri?, size: Dp = 56.dp) {
         }
     }
 }
+
+internal fun formatClock(ms: Long): String = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ms))

@@ -64,6 +64,9 @@ interface ConversionDao {
     @Query("SELECT COUNT(*) FROM conversions WHERE status = 'DONE' AND updatedAt >= :since")
     suspend fun doneSince(since: Long): Int
 
+    @Query("SELECT * FROM conversions")
+    suspend fun all(): List<ConversionRecord>
+
     @Query("SELECT * FROM conversions ORDER BY updatedAt DESC LIMIT :limit")
     fun recent(limit: Int): Flow<List<ConversionRecord>>
 

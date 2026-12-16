@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,7 +31,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.photoslim.data.Settings
 import com.photoslim.device.BatteryGuidance
+
+private const val HOUR = 60 * 60 * 1000L
 
 private enum class Health { OK, WARN, ERROR, OFF }
 
@@ -45,6 +49,12 @@ private fun status(s: MainViewModel.State): Status {
             Status(Health.ERROR, "Photo access needed", "Allow access to all photos (not \"Select photos\") so new camera photos can be seen.")
         !s.autoConvert ->
             Status(Health.OFF, "Auto-convert is off", "Turn it on to convert new camera photos to HEIC automatically.")
+        s.pausedUntil > System.currentTimeMillis() ->
+            Status(
+                Health.WARN,
+                if (s.pausedUntil == Settings.PAUSED_UNTIL_RESUMED) "Paused" else "Paused until ${formatClock(s.pausedUntil)}",
+                "New photos are noted and converted when the pause ends. Originals are untouched meanwhile.",
+            )
         s.reliableMode && s.serviceRunning ->
             Status(Health.OK, "Watching for new photos", "Reliable mode: new photos are converted within seconds.")
         s.reliableMode ->
@@ -113,6 +123,33 @@ private fun StatusCard(s: MainViewModel.State, vm: MainViewModel, requestPermiss
                 Switch(checked = s.autoConvert, onCheckedChange = vm::setAutoConvert, enabled = s.fullAccess)
             }
             Text(st.detail, style = MaterialTheme.typography.bodyMedium)
+            val paused = s.pausedUntil > System.currentTimeMillis()
+            if (s.autoConvert && s.fullAccess && !paused && s.screenOffOnly) {
+                Text("Converts only while the screen is off, so nothing changes while you use the phone.", style = MaterialTheme.typography.bodySmall)
+            }
+            if (s.autoConvert && s.waitingCount > 0) {
+                Text(
+                    "${s.waitingCount} photo(s) waiting" + when {
+                        paused -> " for the pause to end"
+                        s.screenOffOnly -> " for the screen to turn off"
+                        else -> ""
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            if (s.autoConvert && s.fullAccess) {
+                if (paused) {
+                    Button(onClick = vm::resume) { Text("Resume now") }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Pause", style = MaterialTheme.typography.labelLarge)
+                        AssistChip(onClick = { vm.pause(HOUR) }, label = { Text("1 h") })
+                        AssistChip(onClick = { vm.pause(3 * HOUR) }, label = { Text("3 h") })
+                        AssistChip(onClick = { vm.pause(null) }, label = { Text("Until I resume") })
+                    }
+                }
+            }
             if (!s.fullAccess) Button(onClick = requestPermissions) { Text("Allow photo access") }
             if (s.autoConvert && s.fullAccess) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -121,7 +158,7 @@ private fun StatusCard(s: MainViewModel.State, vm: MainViewModel, requestPermiss
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f),
                     )
-                    OutlinedButton(onClick = vm::scanNow) { Text("Check now") }
+                    OutlinedButton(onClick = vm::scanNow) { Text("Convert now") }
                 }
             }
         }

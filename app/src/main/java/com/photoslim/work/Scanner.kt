@@ -3,6 +3,7 @@ package com.photoslim.work
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import com.photoslim.convert.JpegInspector
 import android.util.Log
 import com.photoslim.convert.Converter
@@ -27,6 +28,8 @@ object Scanner {
     private const val MAX_ROUNDS = 10
     private const val STABILITY_WINDOW_MS = 1_500L
     private const val TAIL_BYTES = 512 * 1024
+    /** Scan reason used by the "Check now" button: ignores pause and screen-off. */
+    const val MANUAL_REASON = "manual"
 
     /** [retryInMs] is set when some photo should be looked at again later. */
     data class Result(val converted: Int, val failed: Int, val retryInMs: Long?)
@@ -56,6 +59,9 @@ object Scanner {
         var converted = 0
         var failed = 0
         var waitMs = Long.MAX_VALUE
+        val manual = reason == MANUAL_REASON
+        var waiting = 0
+        var blocked: ScanPolicy.Gate? = null
 
         // Repeat while work is found: more photos may arrive during a batch.
         for (round in 0 until MAX_ROUNDS) {
@@ -88,11 +94,19 @@ object Scanner {
             }
             if (ready.isEmpty()) break
 
+            gate(ctx, settings, manual).let { g ->
+                if (g != ScanPolicy.Gate.RUN) { blocked = g; waiting = ready.size }
+            }
+            if (blocked != null) break
+
             // Size must be stable across a short interval (camera may still be writing), and
             // MediaStore must have caught up, since its SIZE is the fingerprint we record.
             val before = ready.associate { (p, _) -> p.id to CameraSource.fileSize(ctx.contentResolver, p.uri) }
             delay(STABILITY_WINDOW_MS)
-            for ((p, mode) in ready) {
+            for ((index, item) in ready.withIndex()) {
+                val (p, mode) = item
+                val g = gate(ctx, settings, manual)
+                if (g != ScanPolicy.Gate.RUN) { blocked = g; waiting = ready.size - index; break }
                 val size = CameraSource.fileSize(ctx.contentResolver, p.uri)
                 if (size == null || size == 0L || size != before[p.id] || size != p.size) {
                     waitMs = minOf(waitMs, 5_000)
@@ -111,10 +125,24 @@ object Scanner {
                     null -> Unit // claimed elsewhere
                 }
             }
+            if (blocked != null) break
         }
 
+        when (blocked) {
+            // Pause ends with its own resume job; the screen-off broadcast (Reliable mode) or this
+            // recheck picks up photos held for the screen.
+            ScanPolicy.Gate.PAUSED -> waitMs = Long.MAX_VALUE
+            ScanPolicy.Gate.SCREEN_ON -> waitMs = minOf(waitMs, ScanPolicy.SCREEN_ON_RECHECK_MS)
+            else -> Unit
+        }
+        settings.waitingCount = waiting
         val retry = if (waitMs == Long.MAX_VALUE) null else waitMs.coerceAtLeast(5_000)
-        finish(settings, "Scan ($reason): $converted converted, $failed failed" +
+        val held = when (blocked) {
+            ScanPolicy.Gate.PAUSED -> ", $waiting waiting (paused)"
+            ScanPolicy.Gate.SCREEN_ON -> ", $waiting waiting for screen off"
+            else -> ""
+        }
+        finish(settings, "Scan ($reason): $converted converted, $failed failed$held" +
             (retry?.let { ", retry in ${it / 1000}s" } ?: ""))
         Result(converted, failed, retry)
     }
@@ -129,6 +157,11 @@ object Scanner {
         if (strings.any { it.substringAfterLast('/').toLongOrNull() == null }) return false
         return AppDatabase.get(context).conversions().countByOutputUri(strings) == strings.toSet().size
     }
+
+    private fun gate(ctx: Context, settings: Settings, manual: Boolean): ScanPolicy.Gate = ScanPolicy.gate(
+        System.currentTimeMillis(), settings.pausedUntil, settings.screenOffOnly,
+        ctx.getSystemService(PowerManager::class.java).isInteractive, manual,
+    )
 
     private val isVivo = Build.MANUFACTURER.lowercase().let { it.contains("vivo") || it.contains("iqoo") } ||
         Build.BRAND.lowercase().let { it.contains("vivo") || it.contains("iqoo") }

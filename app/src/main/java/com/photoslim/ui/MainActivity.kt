@@ -141,6 +141,29 @@ private fun App(vm: MainViewModel) {
 /** Manual conversion of recent camera photos (the Phase 2 prototype tool), for testing. */
 private fun androidx.compose.foundation.lazy.LazyListScope.toolsItems(s: MainViewModel.State, vm: MainViewModel) {
     item {
+        SectionCard("Acceptance check") {
+            Text(
+                "Compares every camera photo since auto-convert was turned on with its HEIC: nothing missed, " +
+                    "no duplicates, originals untouched, same resolution, date, camera and location.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            androidx.compose.material3.Button(onClick = vm::runAcceptanceCheck, enabled = !s.checking) {
+                Text(if (s.checking) "Checking…" else "Run check")
+            }
+            s.acceptance?.let { r ->
+                Text(
+                    if (r.passed) "✓ PASS" else "✗ FAIL",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (r.passed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                )
+                r.summary.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                r.problems.forEach { Text("✗ $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                r.notes.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+    }
+    item {
+        Text("Convert a photo manually", style = MaterialTheme.typography.titleMedium)
         Text(
             "Tap a recent camera photo to convert it now, even if it was converted before (the HEIC is replaced). " +
                 "Uses the current quality and GPS settings.",

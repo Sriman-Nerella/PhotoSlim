@@ -14,6 +14,7 @@ class KickWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         // Watchdog: if Reliable mode is on but its service was killed, bring it back.
         // (Allowed from the background once the app is exempt from battery optimization.)
         if (reason == "periodic") com.photoslim.detect.WatchService.sync(applicationContext, "watchdog")
+        if (reason == PauseControl.RESUME_REASON) PauseControl.onResumeTime(applicationContext)
         val ownOutputOnly = reason == "content-trigger" &&
             Scanner.onlyOwnOutput(applicationContext, triggeredContentUris)
         if (ownOutputOnly) {

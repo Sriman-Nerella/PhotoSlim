@@ -10,6 +10,8 @@ Phases 2–5 are working on an iQOO Neo 10 (Android 17, OriginOS 7). New photos 
 
 - **Dashboard:** status with the on/off switch, storage saved, today/converted/pending/failed counts, the latest conversion, and items that need attention.
 - **History:** filter by All, Converted, Failed or Pending; thumbnails; badges (HDR lost, Motion lost, Redone, No GPS); tap a row for details, Open HEIC, and Retry on failures.
+- **Screen-off conversion** (on by default): new photos are noted while the phone is in use and converted when the screen turns off, so HEICs never appear while you are showing or browsing photos. "Convert now" on the Dashboard converts straight away.
+- **Pause** for 1 h, 3 h or until resumed: from the Dashboard, the Reliable-mode notification ("Pause 3 h" / "Resume"), or the PhotoSlim Quick Settings tile. Photos taken while paused are converted afterwards.
 - **Settings:** quality 85/90/95, keep GPS, Reliable mode, start after reboot, Vivo background setup, About, and a manual-convert tool.
 
 Phase 6 (real-device acceptance) is next.

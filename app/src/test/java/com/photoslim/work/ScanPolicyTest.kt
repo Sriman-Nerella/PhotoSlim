@@ -70,6 +70,16 @@ class ScanPolicyTest {
         assertEquals(Decision.PROCESS, decide(rec(ConversionRecord.IN_PROGRESS, updatedAt = stale)))
     }
 
+    @Test fun gateHonoursPauseScreenAndManual() {
+        assertEquals(ScanPolicy.Gate.RUN, ScanPolicy.gate(now, 0, screenOffOnly = true, screenOn = false, manual = false))
+        assertEquals(ScanPolicy.Gate.SCREEN_ON, ScanPolicy.gate(now, 0, screenOffOnly = true, screenOn = true, manual = false))
+        assertEquals(ScanPolicy.Gate.RUN, ScanPolicy.gate(now, 0, screenOffOnly = false, screenOn = true, manual = false))
+        assertEquals(ScanPolicy.Gate.PAUSED, ScanPolicy.gate(now, now + 1, screenOffOnly = false, screenOn = false, manual = false))
+        assertEquals(ScanPolicy.Gate.PAUSED, ScanPolicy.gate(now, Long.MAX_VALUE, screenOffOnly = true, screenOn = true, manual = false))
+        assertEquals(ScanPolicy.Gate.RUN, ScanPolicy.gate(now, now - 1, screenOffOnly = false, screenOn = false, manual = false))
+        assertEquals(ScanPolicy.Gate.RUN, ScanPolicy.gate(now, Long.MAX_VALUE, screenOffOnly = true, screenOn = true, manual = true))
+    }
+
     @Test fun pendingRespectsBackoff() {
         assertEquals(Decision.WAIT, decide(rec(ConversionRecord.PENDING, nextAttemptAt = now + 1000)))
         assertEquals(Decision.PROCESS, decide(rec(ConversionRecord.PENDING, nextAttemptAt = now - 1)))

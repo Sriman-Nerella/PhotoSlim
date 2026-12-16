@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.photoslim.check.AcceptanceCheck
 import com.photoslim.convert.Converter
 import com.photoslim.convert.HeicCapability
 import com.photoslim.data.AppDatabase
@@ -16,6 +17,8 @@ import com.photoslim.device.BatteryGuidance
 import com.photoslim.media.CameraSource
 import com.photoslim.util.Permissions
 import com.photoslim.work.ConversionRunner
+import com.photoslim.work.PauseControl
+import com.photoslim.work.Scanner
 import com.photoslim.work.Scheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -46,6 +49,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val startOnBoot: Boolean = true,
         val quality: Int = 90,
         val preserveGps: Boolean = true,
+        val screenOffOnly: Boolean = true,
+        val pausedUntil: Long = 0,
+        val waitingCount: Int = 0,
         val watermarkSec: Long = 0,
         val lastScan: String = "",
         val lastScanAt: Long = 0,
@@ -67,6 +73,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val photos: List<CameraSource.Photo> = emptyList(),
         val busy: Set<Long> = emptySet(),
         val results: List<Converter.Outcome> = emptyList(),
+        val acceptance: AcceptanceCheck.Report? = null,
+        val checking: Boolean = false,
     ) {
         private fun count(status: String) = counts.firstOrNull { it.status == status }
         val converted get() = count(ConversionRecord.DONE)?.count ?: 0
@@ -101,6 +109,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         lastScanAt = settings.lastScanAt,
                         quality = settings.quality,
                         preserveGps = settings.preserveGps,
+                        screenOffOnly = settings.screenOffOnly,
+                        pausedUntil = settings.pausedUntil,
+                        waitingCount = settings.waitingCount,
                     )
                 }
                 // The service starts/stops asynchronously after a settings change.
@@ -157,7 +168,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setStartOnBoot(enabled: Boolean) { settings.startOnBoot = enabled }
     fun setQuality(q: Int) { settings.quality = q }
     fun setPreserveGps(v: Boolean) { settings.preserveGps = v }
-    fun scanNow() = Scheduler.requestScan(getApplication(), "manual")
+    fun scanNow() = Scheduler.requestScan(getApplication(), Scanner.MANUAL_REASON)
+
+    fun setScreenOffOnly(v: Boolean) {
+        settings.screenOffOnly = v
+        Scheduler.requestScan(getApplication(), "setting")
+        WatchService.sync(getApplication(), "setting")
+    }
+
+    /** @param durationMs null = until resumed */
+    fun pause(durationMs: Long?) = PauseControl.pause(getApplication(), durationMs)
+    fun resume() = PauseControl.resume(getApplication())
 
     fun setHistoryFilter(f: HistoryFilter) {
         _state.update { it.copy(historyFilter = f, historyLimit = PAGE) }
@@ -193,6 +214,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val outcome = runner.run(photo, options, ConversionRunner.Mode.MANUAL)
             _state.update { it.copy(busy = it.busy - photo.id, results = listOfNotNull(outcome) + it.results) }
+        }
+    }
+
+    fun runAcceptanceCheck() {
+        if (_state.value.checking) return
+        _state.update { it.copy(checking = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val report = AcceptanceCheck(getApplication()).run()
+            _state.update { it.copy(checking = false, acceptance = report) }
         }
     }
 

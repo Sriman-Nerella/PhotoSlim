@@ -60,6 +60,12 @@ internal fun SettingsScreen(s: MainViewModel.State, vm: MainViewModel, openTools
 
         SectionCard("Background") {
             ToggleRow(
+                "Convert only when the screen is off",
+                "New HEICs never appear while you are using the phone (showing or browsing photos). Photos are converted when you lock it or put it away. \"Convert now\" on the Dashboard always converts straight away.",
+                s.screenOffOnly,
+                vm::setScreenOffOnly,
+            )
+            ToggleRow(
                 "Reliable mode",
                 "An always-on watcher with a silent notification. Converts within seconds, even when Android holds back background jobs (for example while the phone is warm). Uses very little battery.",
                 s.reliableMode,

@@ -64,6 +64,22 @@ object ScanPolicy {
     fun holdQuickVersion(looksQuick: Boolean, dateAddedSec: Long, nowMs: Long): Boolean =
         looksQuick && nowMs / 1000 - dateAddedSec < QUICK_VERSION_HOLD_SEC
 
+    /** Whether conversions may run right now. */
+    enum class Gate { RUN, PAUSED, SCREEN_ON }
+
+    /** How often to look again while waiting for the screen to turn off (no screen-off broadcast without Reliable mode). */
+    const val SCREEN_ON_RECHECK_MS = 60_000L
+
+    /**
+     * @param manual the user pressed "Check now": convert regardless of pause and screen.
+     */
+    fun gate(nowMs: Long, pausedUntil: Long, screenOffOnly: Boolean, screenOn: Boolean, manual: Boolean): Gate = when {
+        manual -> Gate.RUN
+        pausedUntil > nowMs -> Gate.PAUSED
+        screenOffOnly && screenOn -> Gate.SCREEN_ON
+        else -> Gate.RUN
+    }
+
     fun backoffMs(attempts: Int): Long = BACKOFF_MS[attempts.coerceIn(0, BACKOFF_MS.size - 1)]
 
     /** After a retryable failure: retry later, or give up once attempts are used up. */
