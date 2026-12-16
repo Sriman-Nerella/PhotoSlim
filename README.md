@@ -4,15 +4,39 @@ Personal Android utility. It converts the JPEGs saved by the stock Vivo/iQOO cam
 
 The full Phase 1 findings and architecture are in [docs/PLAN.md](docs/PLAN.md).
 
-## Status: Phase 2 (conversion prototype)
+## Status: Phase 4 (background reliability) done
 
-The app currently opens a debug screen with these features:
-- It shows the HEIC/HEVC encoder the device offers.
-- It lists the latest 30 JPEGs from `DCIM/Camera`. Tap one to convert it.
-- You can choose quality 85, 90 or 95, and turn "Preserve GPS" on or off.
-- After each conversion it shows the size before and after, the dimensions, the encode time, the EXIF read back from the HEIC, and notes (Ultra HDR or motion data lost, colour space converted, GPS redacted).
+Phases 2–4 are working on an iQOO Neo 10 (Android 17, OriginOS 7). New photos convert automatically. The Compose UI is still the prototype screen; the real UI is Phase 5.
 
-Automatic detection is not built yet (Phase 3).
+### How new photos are detected
+Every source below ends in one scan (`work/Scanner.kt`). A Room history row per photo (MediaStore id) means a photo is never converted twice.
+
+| Source | When it fires | Measured on iQOO Neo 10 |
+|---|---|---|
+| Reliable mode (`detect/WatchService`, specialUse FGS + ContentObserver) | ~2 s after any image change | HEIC about 10 s after the shot, even while the phone is warm |
+| MediaStore content-URI trigger (WorkManager/JobScheduler) | on image change | ~15 s after the shot. **Held back while the phone is warm** (Vivo `vpt_thermal`); converted about 1.5 min after the shot once cool |
+| 15-minute periodic reconcile | every 15 min | safety net; also restarts Reliable mode if it was killed |
+| App start, boot, app update (`detect/BootReceiver`) | on event | Vivo delivers `BOOT_COMPLETED` **about 5 min after boot** (serial queue); the boot scan then catches anything missed |
+
+Photos taken before auto-convert was first switched on are left alone (watermark). Our own HEIC inserts are recognised and do not trigger scans.
+
+### Reliability safeguards
+- A photo is only converted when it is at least 3 s old, its size is stable for 1.5 s, and the primary JPEG has its end marker.
+- Encoding, publishing and recording the result cannot be cancelled partway (so a job stopped for thermal reasons can't leave a duplicate). A retry first adopts an already-published HEIC.
+- Retryable failures back off 30 s → 2 min → 10 min, then become FAILED. IN_PROGRESS rows older than 10 min (process killed) are taken over.
+- No HEIC encoder: scans stop and report it. Photos are never marked failed and never saved in another format.
+
+### Debugging on Vivo
+OriginOS hides third-party app logs, so read the app's state with:
+```powershell
+adb shell run-as com.photoslim cat shared_prefs/photoslim.xml
+```
+```powershell
+adb shell "run-as com.photoslim sqlite3 databases/photoslim.db 'select sourceName,status,attempts,outputName from conversions order by updatedAt desc limit 10'"
+```
+```powershell
+adb shell dumpsys jobscheduler com.photoslim
+```
 
 ### Conversion pipeline (`app/src/main/java/com/photoslim/convert`)
 1. Check free space: at least 3× the source size.
@@ -55,10 +79,12 @@ With the phone connected (USB debugging on):
    adb logcat -s PhotoSlim
    ```
 
-## iQOO / Vivo background setup (needed from Phase 3 on)
-- Settings → Battery → Background power control (or "High background power usage") → PhotoSlim → **Allow**
+## iQOO / Vivo background setup
+The app's **Background setup** card links to each of these screens.
+- Turn on **Reliable mode** in PhotoSlim (recommended: the only path not delayed when the phone is warm)
+- Allow **unrestricted battery** (system dialog from the app). This lets the 15-minute check restart Reliable mode if Vivo kills it.
+- Settings → Battery → Background power consumption (or "High background power usage") → PhotoSlim → **Allow**
 - Settings → Apps → Autostart → PhotoSlim **on**
-- Allow the battery-optimization exemption when the app asks
 - Lock PhotoSlim in Recents
 - Google Photos → Backup → Device folders → enable **PhotoSlim**
 

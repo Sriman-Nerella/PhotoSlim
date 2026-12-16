@@ -44,6 +44,9 @@ import com.photoslim.media.CameraSource
 import com.photoslim.media.OutputPublisher
 import com.photoslim.data.ConversionRecord
 import com.photoslim.util.Permissions
+import com.photoslim.device.BatteryGuidance
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -92,6 +95,7 @@ private fun DebugScreen(vm: DebugViewModel) {
             Text("Output: ${OutputPublisher.OUTPUT_RELATIVE_PATH}", style = MaterialTheme.typography.bodySmall)
         }
         item { AutoConvertCard(s, vm) }
+        item { BatteryCard(s) }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Quality")
@@ -161,6 +165,54 @@ private fun AutoConvertCard(s: DebugViewModel.State, vm: DebugViewModel) {
                 Text("Last scan ${time(s.lastScanAt)}: ${s.lastScan}", style = MaterialTheme.typography.bodySmall)
             }
             Button(onClick = vm::scanNow, enabled = s.autoConvert) { Text("Scan now") }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Reliable mode", fontWeight = FontWeight.Bold)
+                    Text(
+                        "Always-on watcher with a silent notification. Converts within seconds, even when " +
+                            "the phone is warm and Android holds back background jobs. Recommended.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(checked = s.reliableMode, onCheckedChange = vm::setReliableMode, enabled = s.autoConvert)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Start on device boot", Modifier.weight(1f))
+                Switch(checked = s.startOnBoot, onCheckedChange = vm::setStartOnBoot)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatteryCard(s: DebugViewModel.State) {
+    val context = LocalContext.current
+    fun open(intent: android.content.Intent) {
+        try {
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(context, "Not available on this device: ${e.javaClass.simpleName}", Toast.LENGTH_SHORT).show()
+        }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Background setup (Vivo / iQOO)", fontWeight = FontWeight.Bold)
+            Text(
+                if (s.batteryExempt) "✓ Battery optimization: unrestricted"
+                else "✗ Battery optimization is on – background conversion may be delayed",
+                color = if (s.batteryExempt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            )
+            if (!s.batteryExempt) {
+                Button(onClick = { open(BatteryGuidance.requestExemptionIntent(context)) }) { Text("Allow unrestricted battery") }
+            }
+            s.vendorShortcuts.forEach { sc ->
+                Button(onClick = { open(sc.intent) }) { Text(sc.label) }
+            }
+            Button(onClick = { open(BatteryGuidance.appDetailsIntent(context)) }) { Text("App settings (Autostart, battery)") }
+            BatteryGuidance.steps.forEachIndexed { i, step ->
+                Text("${i + 1}. $step", style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }

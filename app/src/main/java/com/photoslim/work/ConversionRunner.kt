@@ -6,7 +6,10 @@ import com.photoslim.convert.Converter
 import com.photoslim.data.AppDatabase
 import com.photoslim.data.ConversionRecord
 import com.photoslim.media.CameraSource
+import com.photoslim.media.CollisionNamer
+import com.photoslim.media.OutputPublisher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -40,7 +43,38 @@ class ConversionRunner(context: Context) {
             )
             val claimed = dao.claim(candidate, now, now - ScanPolicy.STALE_IN_PROGRESS_MS, force) ?: return@withLock null
 
-            val outcome = withContext(Dispatchers.IO) { converter.convert(photo, options) }
+            // NonCancellable: once encoding starts, the HEIC may get published, so the record
+            // must be written even if the worker is stopped (e.g. a thermal job stop).
+            withContext(NonCancellable + Dispatchers.IO) { convertAndRecord(photo, options, claimed, force) }
+        }
+
+    private suspend fun convertAndRecord(
+        photo: CameraSource.Photo,
+        options: Converter.Options,
+        claimed: ConversionRecord,
+        force: Boolean,
+    ): Converter.Outcome? {
+            // A retry after process death may find the HEIC was already published before the
+            // record was updated. Adopt it instead of creating a duplicate.
+            if (!force && claimed.attempts > 1) {
+                val existing = OutputPublisher.findPublished(app.contentResolver, CollisionNamer.heicName(photo.displayName))
+                if (existing != null) {
+                    Log.i(TAG, "${photo.displayName}: output already published, adopting ${existing.displayName}")
+                    dao.update(
+                        claimed.copy(
+                            status = ConversionRecord.DONE,
+                            outputName = existing.displayName,
+                            outputUri = existing.uri.toString(),
+                            outputSize = existing.size,
+                            notes = "Recovered after interruption",
+                            updatedAt = System.currentTimeMillis(),
+                        ),
+                    )
+                    return null
+                }
+            }
+
+            val outcome = converter.convert(photo, options)
             val done = System.currentTimeMillis()
             val record = when (outcome) {
                 is Converter.Outcome.Success -> claimed.copy(
@@ -66,8 +100,8 @@ class ConversionRunner(context: Context) {
                 }
             }
             dao.update(record)
-            outcome
-        }
+            return outcome
+    }
 
     companion object {
         private const val TAG = Converter.TAG

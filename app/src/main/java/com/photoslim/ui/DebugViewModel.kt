@@ -11,6 +11,8 @@ import com.photoslim.data.Settings
 import com.photoslim.data.StatusCount
 import com.photoslim.media.CameraSource
 import com.photoslim.util.Permissions
+import com.photoslim.detect.WatchService
+import com.photoslim.device.BatteryGuidance
 import com.photoslim.work.ConversionRunner
 import com.photoslim.work.Scheduler
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +27,10 @@ class DebugViewModel(app: Application) : AndroidViewModel(app) {
     data class State(
         val capability: HeicCapability.Info? = null,
         val autoConvert: Boolean = false,
+        val reliableMode: Boolean = false,
+        val startOnBoot: Boolean = true,
+        val batteryExempt: Boolean = false,
+        val vendorShortcuts: List<BatteryGuidance.Shortcut> = emptyList(),
         val fullAccess: Boolean = false,
         val watermarkSec: Long = 0,
         val lastScan: String = "",
@@ -55,6 +61,8 @@ class DebugViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update {
                     it.copy(
                         autoConvert = settings.autoConvert,
+                        reliableMode = settings.reliableMode,
+                        startOnBoot = settings.startOnBoot,
                         watermarkSec = settings.watermarkSec,
                         lastScan = settings.lastScanSummary,
                         lastScanAt = settings.lastScanAt,
@@ -71,8 +79,15 @@ class DebugViewModel(app: Application) : AndroidViewModel(app) {
     /** Called when the screen becomes visible: refresh, and use the visit as a detection source. */
     fun onResume() {
         val app = getApplication<Application>()
-        _state.update { it.copy(fullAccess = Permissions.hasFullImageAccess(app)) }
+        _state.update {
+            it.copy(
+                fullAccess = Permissions.hasFullImageAccess(app),
+                batteryExempt = BatteryGuidance.isIgnoringBatteryOptimizations(app),
+                vendorShortcuts = BatteryGuidance.vendorShortcuts(app),
+            )
+        }
         Scheduler.requestScan(app, "app-start")
+        WatchService.sync(app, "app-start")
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching { CameraSource.latest(app.contentResolver, 30) }
             _state.update {
@@ -87,7 +102,15 @@ class DebugViewModel(app: Application) : AndroidViewModel(app) {
         settings.autoConvert = enabled
         Scheduler.ensureScheduled(app)
         Scheduler.requestScan(app, "enabled")
+        WatchService.sync(app, "enabled")
     }
+
+    fun setReliableMode(enabled: Boolean) {
+        settings.reliableMode = enabled
+        WatchService.sync(getApplication(), "reliable-mode")
+    }
+
+    fun setStartOnBoot(enabled: Boolean) { settings.startOnBoot = enabled }
 
     fun scanNow() = Scheduler.requestScan(getApplication(), "manual")
 

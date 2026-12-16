@@ -1,20 +1,26 @@
 package com.photoslim.work
 
 import android.content.Context
+import android.util.Log
+import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
-import androidx.work.Worker
 import androidx.work.WorkerParameters
 
 /** Tiny worker that turns a trigger (content change, periodic tick, retry) into a scan request. */
-class KickWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+class KickWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
-    override fun doWork(): Result {
+    override suspend fun doWork(): Result {
         val reason = inputData.getString(Scheduler.KEY_REASON) ?: "kick"
-        if (reason == "content-trigger") {
-            val uris = triggeredContentUris.size
-            android.util.Log.d("PhotoSlim", "content trigger fired ($uris uris)")
+        // Watchdog: if Reliable mode is on but its service was killed, bring it back.
+        // (Allowed from the background once the app is exempt from battery optimization.)
+        if (reason == "periodic") com.photoslim.detect.WatchService.sync(applicationContext, "watchdog")
+        val ownOutputOnly = reason == "content-trigger" &&
+            Scanner.onlyOwnOutput(applicationContext, triggeredContentUris)
+        if (ownOutputOnly) {
+            Log.d("PhotoSlim", "content trigger: only our own HEICs changed, no scan")
+        } else {
+            Scheduler.requestScan(applicationContext, reason)
         }
-        Scheduler.requestScan(applicationContext, reason)
         // The content trigger is one-shot: queue the next one behind this run.
         if (inputData.getBoolean(Scheduler.KEY_REARM, false)) {
             Scheduler.armContentTrigger(applicationContext, ExistingWorkPolicy.APPEND_OR_REPLACE)

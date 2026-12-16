@@ -49,6 +49,20 @@ object OutputPublisher {
         }
     }
 
+    data class Existing(val uri: Uri, val displayName: String, val size: Long)
+
+    /** A finished (not pending) file named [displayName] in the output folder, or null. */
+    fun findPublished(resolver: ContentResolver, displayName: String, relativePath: String = OUTPUT_RELATIVE_PATH): Existing? {
+        val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE)
+        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
+        resolver.query(CameraSource.collection, projection, selection, arrayOf(relativePath, displayName), null)?.use { c ->
+            if (c.moveToFirst() && c.getLong(2) > 0) {
+                return Existing(android.content.ContentUris.withAppendedId(CameraSource.collection, c.getLong(0)), c.getString(1), c.getLong(2))
+            }
+        }
+        return null
+    }
+
     /** Names already in the output folder, including our own pending rows. */
     private fun existingNames(resolver: ContentResolver, relativePath: String): Set<String> {
         val names = HashSet<String>()

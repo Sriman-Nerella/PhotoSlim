@@ -55,6 +55,12 @@ interface ConversionDao {
     )
     fun counts(): Flow<List<StatusCount>>
 
+    @Query("SELECT COUNT(DISTINCT outputUri) FROM conversions WHERE outputUri IN (:uris)")
+    suspend fun countByOutputUri(uris: List<String>): Int
+
+    @Query("SELECT COUNT(*) FROM conversions WHERE status = 'DONE' AND updatedAt >= :since")
+    suspend fun doneSince(since: Long): Int
+
     @Query("SELECT * FROM conversions ORDER BY updatedAt DESC LIMIT :limit")
     fun recent(limit: Int): Flow<List<ConversionRecord>>
 }

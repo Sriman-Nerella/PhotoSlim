@@ -16,6 +16,15 @@ class Settings(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO, false)
         set(v) = prefs.edit().putBoolean(KEY_AUTO, v).apply()
 
+    /** Always-on WatchService (silent notification). Converts immediately even when jobs are held back. */
+    var reliableMode: Boolean
+        get() = prefs.getBoolean(KEY_RELIABLE, false)
+        set(v) = prefs.edit().putBoolean(KEY_RELIABLE, v).apply()
+
+    var startOnBoot: Boolean
+        get() = prefs.getBoolean(KEY_BOOT, true)
+        set(v) = prefs.edit().putBoolean(KEY_BOOT, v).apply()
+
     var quality: Int
         get() = prefs.getInt(KEY_QUALITY, 90)
         set(v) = prefs.edit().putInt(KEY_QUALITY, v).apply()
@@ -51,6 +60,8 @@ class Settings(context: Context) {
 
     private companion object {
         const val KEY_AUTO = "auto_convert"
+        const val KEY_RELIABLE = "reliable_mode"
+        const val KEY_BOOT = "start_on_boot"
         const val KEY_QUALITY = "quality"
         const val KEY_GPS = "preserve_gps"
         const val KEY_WATERMARK = "watermark_sec"
