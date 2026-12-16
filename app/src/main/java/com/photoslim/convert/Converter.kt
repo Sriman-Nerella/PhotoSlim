@@ -72,6 +72,9 @@ class Converter(private val context: Context) {
             if (!report.complete) return Outcome.Failure(name, "JPEG looks incomplete (no end marker)", retryable = true)
             if (report.ultraHdr) notes += "Ultra HDR: HDR gain map not kept in HEIC"
             if (report.motionPhoto) notes += "Motion photo: video not kept in HEIC"
+            if (report.trailerBytes > 0 && !report.motionPhoto && !report.ultraHdr) {
+                notes += "Camera data after image (${report.trailerBytes / 1024} KB) not kept in HEIC"
+            }
 
             // 4. EXIF: copy the raw block, reset orientation (pixels are decoded upright), drop GPS if asked.
             val exif = ExifBlock.extractFromJpeg(bytes)

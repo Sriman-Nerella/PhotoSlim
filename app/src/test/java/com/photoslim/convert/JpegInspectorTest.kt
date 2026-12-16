@@ -1,6 +1,8 @@
 package com.photoslim.convert
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -8,7 +10,8 @@ class JpegInspectorTest {
 
     @Test fun completeJpeg() {
         val r = JpegInspector.inspect(TestJpeg.jpegWith(TestJpeg.exifBlock(true)))
-        assertTrue(r.isJpeg); assertTrue(r.complete); assertFalse(r.ultraHdr); assertFalse(r.motionPhoto)
+        assertTrue(r.isJpeg); assertTrue(r.complete); assertEquals(0L, r.trailerBytes)
+        assertFalse(r.ultraHdr); assertFalse(r.motionPhoto)
     }
 
     @Test fun truncatedJpegIsIncomplete() {
@@ -16,12 +19,48 @@ class JpegInspectorTest {
         assertTrue(r.isJpeg); assertFalse(r.complete)
     }
 
-    @Test fun trailingZeroPaddingStillComplete() {
-        assertTrue(JpegInspector.endsWithEoi(TestJpeg.jpegWith(null) + ByteArray(16)))
+    @Test fun cutMidHeaderIsIncomplete() {
+        val full = TestJpeg.jpegWith(TestJpeg.exifBlock(true))
+        assertNull(JpegInspector.primaryImageEnd(full.copyOf(40)))
+    }
+
+    /** Real case: Vivo/iQOO camera appends a proprietary "streaminfo" trailer after EOI. */
+    @Test fun vivoTrailerAfterEoiIsComplete() {
+        val jpeg = TestJpeg.jpegWith(TestJpeg.exifBlock(true))
+        val trailer = "\u0000\u0002streaminfo\u0000\u0002\u0000\u0001Ctstreamcount\u0000\u0005".toByteArray(Charsets.ISO_8859_1) +
+            ByteArray(40) + byteArrayOf(0x07, 0xD1.toByte(), 0, 0, 0, 0, 0x1B, 0x2A, 0x39)
+        val r = JpegInspector.inspect(jpeg + trailer)
+        assertTrue(r.complete)
+        assertEquals(trailer.size.toLong(), r.trailerBytes)
+        assertFalse(r.motionPhoto)
+    }
+
+    @Test fun stuffedBytesAndRestartMarkersInScanAreSkipped() {
+        // SOI, SOS(len 4), scan data containing FF00 and FFD0, EOI, then junk containing FFD9 later.
+        val bytes = byteArrayOf(
+            0xFF.toByte(), 0xD8.toByte(),
+            0xFF.toByte(), 0xDA.toByte(), 0x00, 0x04, 0x01, 0x02,
+            0x11, 0xFF.toByte(), 0x00, 0x22, 0xFF.toByte(), 0xD0.toByte(), 0x33,
+            0xFF.toByte(), 0xD9.toByte(),
+            0x55, 0xFF.toByte(), 0xD9.toByte(),
+        )
+        assertEquals(17, JpegInspector.primaryImageEnd(bytes))
+    }
+
+    @Test fun progressiveMultipleScans() {
+        val bytes = byteArrayOf(
+            0xFF.toByte(), 0xD8.toByte(),
+            0xFF.toByte(), 0xDA.toByte(), 0x00, 0x03, 0x01, 0x10, 0x20,
+            0xFF.toByte(), 0xC4.toByte(), 0x00, 0x03, 0x00, // DHT between scans
+            0xFF.toByte(), 0xDA.toByte(), 0x00, 0x03, 0x01, 0x30,
+            0xFF.toByte(), 0xD9.toByte(),
+        )
+        assertEquals(bytes.size, JpegInspector.primaryImageEnd(bytes))
     }
 
     @Test fun notJpeg() {
-        assertFalse(JpegInspector.inspect("hello".toByteArray()).isJpeg)
+        val r = JpegInspector.inspect("hello".toByteArray())
+        assertFalse(r.isJpeg); assertFalse(r.complete)
     }
 
     @Test fun detectsUltraHdrXmp() {
