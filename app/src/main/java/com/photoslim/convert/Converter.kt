@@ -1,8 +1,6 @@
 package com.photoslim.convert
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
@@ -12,6 +10,8 @@ import android.provider.MediaStore
 import android.util.Log
 import com.photoslim.media.CameraSource
 import com.photoslim.media.OutputPublisher
+import com.photoslim.util.Permissions
+import com.photoslim.util.TAG
 import java.io.File
 import java.nio.ByteBuffer
 
@@ -64,8 +64,7 @@ class Converter(private val context: Context) {
             }
 
             // 2. Read the original. setRequireOriginal keeps GPS when ACCESS_MEDIA_LOCATION is granted.
-            val hasLocationAccess = context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) ==
-                PackageManager.PERMISSION_GRANTED
+            val hasLocationAccess = Permissions.hasMediaLocation(context)
             val readUri = if (hasLocationAccess) MediaStore.setRequireOriginal(photo.uri) else photo.uri
             if (!hasLocationAccess) notes += "No media-location access: GPS is redacted by Android"
             val bytes = context.contentResolver.openInputStream(readUri)?.use { it.readBytes() }
@@ -160,9 +159,5 @@ class Converter(private val context: Context) {
             bitmap?.recycle()
             temp.delete()
         }
-    }
-
-    companion object {
-        const val TAG = "PhotoSlim"
     }
 }

@@ -80,6 +80,20 @@ class ScanPolicyTest {
         assertEquals(ScanPolicy.Gate.RUN, ScanPolicy.gate(now, Long.MAX_VALUE, screenOffOnly = true, screenOn = true, manual = true))
     }
 
+    @Test fun scanWindowStopsAtOldestUnfinishedPhoto() {
+        val day = ScanPolicy.REDO_WINDOW_SEC
+        val nowSec = now / 1000
+        val done = ConversionRecord.DONE
+        // Everything finished: start at the redo window.
+        assertEquals(nowSec - day, ScanPolicy.scanFrom(listOf(nowSec - 3 * day to done, nowSec - 10 to done), now))
+        // An unconverted photo two days old keeps the window open from there.
+        assertEquals(nowSec - 2 * day, ScanPolicy.scanFrom(listOf(nowSec - 3 * day to done, nowSec - 2 * day to null), now))
+        assertEquals(nowSec - 2 * day, ScanPolicy.scanFrom(listOf(nowSec - 2 * day to ConversionRecord.PENDING), now))
+        // Permanently failed photos do not hold it back.
+        assertEquals(nowSec - day, ScanPolicy.scanFrom(listOf(nowSec - 2 * day to ConversionRecord.FAILED), now))
+        assertEquals(nowSec - day, ScanPolicy.scanFrom(emptyList(), now))
+    }
+
     @Test fun pendingRespectsBackoff() {
         assertEquals(Decision.WAIT, decide(rec(ConversionRecord.PENDING, nextAttemptAt = now + 1000)))
         assertEquals(Decision.PROCESS, decide(rec(ConversionRecord.PENDING, nextAttemptAt = now - 1)))

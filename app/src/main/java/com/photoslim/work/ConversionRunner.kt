@@ -1,5 +1,6 @@
 package com.photoslim.work
 
+import com.photoslim.util.TAG
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -124,7 +125,6 @@ class ConversionRunner(context: Context) {
     }
 
     companion object {
-        private const val TAG = Converter.TAG
         /** Process-wide: the debug screen and the worker share it. */
         private val lock = Mutex()
     }

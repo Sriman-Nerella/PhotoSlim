@@ -20,6 +20,10 @@ object Permissions {
     fun hasMediaLocation(context: Context): Boolean =
         context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+    fun hasNotifications(context: Context): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
     val runtime: Array<String> = buildList {
         if (Build.VERSION.SDK_INT >= 33) {
             add(Manifest.permission.READ_MEDIA_IMAGES)

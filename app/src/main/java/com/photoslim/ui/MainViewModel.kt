@@ -1,8 +1,6 @@
 package com.photoslim.ui
 
 import android.app.Application
-import android.os.Build
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.photoslim.check.AcceptanceCheck
@@ -25,11 +23,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.Calendar
+import com.photoslim.util.startOfToday
 
 /** State for the Dashboard, History and Settings screens. */
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -139,9 +136,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 fullAccess = Permissions.hasFullImageAccess(app),
                 mediaLocation = Permissions.hasMediaLocation(app),
-                notifications = Build.VERSION.SDK_INT < 33 ||
-                    ContextCompat.checkSelfPermission(app, android.Manifest.permission.POST_NOTIFICATIONS) ==
-                    android.content.pm.PackageManager.PERMISSION_GRANTED,
+                notifications = Permissions.hasNotifications(app),
                 batteryExempt = BatteryGuidance.isIgnoringBatteryOptimizations(app),
                 vendorShortcuts = BatteryGuidance.vendorShortcuts(app),
                 serviceRunning = WatchService.running,
@@ -225,10 +220,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(checking = false, acceptance = report) }
         }
     }
-
-    private fun startOfToday() = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
 
     private companion object {
         const val PAGE = 100

@@ -1,5 +1,6 @@
 package com.photoslim.detect
 
+import com.photoslim.util.TAG
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -18,7 +19,7 @@ class BootReceiver : BroadcastReceiver() {
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val settings = Settings(context)
         if (action == Intent.ACTION_BOOT_COMPLETED && !settings.startOnBoot) return
-        Log.i("PhotoSlim", "BootReceiver: $action")
+        Log.i(TAG, "BootReceiver: $action")
         Scheduler.ensureScheduled(context)
         WatchService.sync(context, if (action == Intent.ACTION_BOOT_COMPLETED) "boot" else "app-updated")
         Scheduler.requestScan(context, "boot")

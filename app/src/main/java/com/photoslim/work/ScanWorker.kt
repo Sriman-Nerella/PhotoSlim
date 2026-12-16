@@ -24,7 +24,7 @@ class ScanWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val nm = applicationContext.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Conversion", NotificationManager.IMPORTANCE_MIN))
         val n = NotificationCompat.Builder(applicationContext, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_menu_gallery)
+            .setSmallIcon(com.photoslim.R.drawable.ic_stat_photoslim)
             .setContentTitle("Converting photos to HEIC")
             .setOngoing(true)
             .setSilent(true)

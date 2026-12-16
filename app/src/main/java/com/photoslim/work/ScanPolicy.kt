@@ -64,6 +64,17 @@ object ScanPolicy {
     fun holdQuickVersion(looksQuick: Boolean, dateAddedSec: Long, nowMs: Long): Boolean =
         looksQuick && nowMs / 1000 - dateAddedSec < QUICK_VERSION_HOLD_SEC
 
+    /**
+     * Where the next scan can start (seconds): the oldest photo still needing work, but no later
+     * than the start of the redo window. [photos] are (DATE_ADDED, status or null), oldest first.
+     */
+    fun scanFrom(photos: List<Pair<Long, String?>>, nowMs: Long): Long {
+        val oldestOpen = photos.firstOrNull { (_, status) ->
+            status != ConversionRecord.DONE && status != ConversionRecord.FAILED
+        }?.first ?: Long.MAX_VALUE
+        return minOf(oldestOpen, nowMs / 1000 - REDO_WINDOW_SEC)
+    }
+
     /** Whether conversions may run right now. */
     enum class Gate { RUN, PAUSED, SCREEN_ON }
 

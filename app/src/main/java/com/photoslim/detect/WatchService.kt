@@ -33,7 +33,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.Calendar
+import com.photoslim.util.TAG
+import com.photoslim.util.startOfToday
 
 /**
  * Reliable mode: a long-running foreground service that watches MediaStore with a
@@ -112,10 +113,7 @@ class WatchService : Service() {
     }
 
     private suspend fun updateNotification() {
-        val startOfDay = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val today = AppDatabase.get(this).conversions().doneSince(startOfDay)
+        val today = AppDatabase.get(this).conversions().doneSince(startOfToday())
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(today))
     }
 
@@ -176,7 +174,6 @@ class WatchService : Service() {
         @Volatile var running = false
             private set
 
-        private const val TAG = "PhotoSlim"
         private const val CHANNEL = "reliable_mode"
         private const val NOTIFICATION_ID = 1002
         private const val DEBOUNCE_MS = 2_000L

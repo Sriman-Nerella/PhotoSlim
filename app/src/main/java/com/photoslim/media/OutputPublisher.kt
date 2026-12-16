@@ -34,19 +34,8 @@ object OutputPublisher {
         }
         val uri = resolver.insert(CameraSource.collection, values)
             ?: throw IllegalStateException("MediaStore refused to create $relativePath$name")
-        try {
-            resolver.openOutputStream(uri, "w")?.use { out ->
-                file.inputStream().use { it.copyTo(out, 1 shl 16) }
-            } ?: throw IllegalStateException("Cannot open output stream for $uri")
-            val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-            if (resolver.update(uri, done, null, null) != 1) {
-                throw IllegalStateException("Could not publish $uri")
-            }
-            return Published(uri, name)
-        } catch (t: Throwable) {
-            runCatching { resolver.delete(uri, null, null) }
-            throw t
-        }
+        writeAndShow(resolver, uri, file, dateTakenMs = null)
+        return Published(uri, name)
     }
 
     /**
@@ -60,18 +49,25 @@ object OutputPublisher {
         } ?: return null
         val hide = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 1) }
         if (resolver.update(uri, hide, null, null) != 1) return null
+        writeAndShow(resolver, uri, file, dateTakenMs)
+        return Published(uri, name)
+    }
+
+    /**
+     * Writes [file] into a hidden (IS_PENDING) row and makes it visible. On any failure the row
+     * is deleted, so a half-written HEIC never appears in the gallery.
+     */
+    private fun writeAndShow(resolver: ContentResolver, uri: Uri, file: File, dateTakenMs: Long?) {
         try {
             resolver.openOutputStream(uri, "wt")?.use { out ->
                 file.inputStream().use { it.copyTo(out, 1 shl 16) }
-            } ?: throw IllegalStateException("Cannot open $uri for rewrite")
+            } ?: throw IllegalStateException("Cannot open $uri for writing")
             val done = ContentValues().apply {
                 put(MediaStore.MediaColumns.IS_PENDING, 0)
                 if (dateTakenMs != null) put(MediaStore.Images.Media.DATE_TAKEN, dateTakenMs)
             }
-            if (resolver.update(uri, done, null, null) != 1) throw IllegalStateException("Could not re-publish $uri")
-            return Published(uri, name)
+            if (resolver.update(uri, done, null, null) != 1) throw IllegalStateException("Could not publish $uri")
         } catch (t: Throwable) {
-            // A half-rewritten file must never become visible.
             runCatching { resolver.delete(uri, null, null) }
             throw t
         }

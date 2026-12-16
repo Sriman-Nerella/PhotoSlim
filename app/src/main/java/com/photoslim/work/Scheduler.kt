@@ -1,5 +1,6 @@
 package com.photoslim.work
 
+import com.photoslim.util.TAG
 import android.content.Context
 import android.provider.MediaStore
 import android.util.Log
@@ -27,7 +28,6 @@ import java.util.concurrent.TimeUnit
  */
 object Scheduler {
 
-    private const val TAG = "PhotoSlim"
     const val WORK_SCAN = "scan"
     const val WORK_TRIGGER = "camera-trigger"
     const val WORK_RECONCILE = "reconcile"

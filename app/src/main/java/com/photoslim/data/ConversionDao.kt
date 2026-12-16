@@ -20,9 +20,6 @@ interface ConversionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(record: ConversionRecord)
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertIfAbsent(record: ConversionRecord): Long
-
     @Update
     suspend fun update(record: ConversionRecord)
 
@@ -66,9 +63,6 @@ interface ConversionDao {
 
     @Query("SELECT * FROM conversions")
     suspend fun all(): List<ConversionRecord>
-
-    @Query("SELECT * FROM conversions ORDER BY updatedAt DESC LIMIT :limit")
-    fun recent(limit: Int): Flow<List<ConversionRecord>>
 
     /** History list. [statuses] empty = all. Newest first by detection time (stable when redone). */
     @Query(

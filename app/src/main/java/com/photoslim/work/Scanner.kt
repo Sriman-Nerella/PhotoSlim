@@ -1,5 +1,6 @@
 package com.photoslim.work
 
+import com.photoslim.util.TAG
 import android.content.Context
 import android.net.Uri
 import android.os.Build
@@ -24,7 +25,6 @@ import kotlinx.coroutines.sync.withLock
  */
 object Scanner {
 
-    private const val TAG = "PhotoSlim"
     private const val MAX_ROUNDS = 10
     private const val STABILITY_WINDOW_MS = 1_500L
     private const val TAIL_BYTES = 512 * 1024
@@ -66,9 +66,11 @@ object Scanner {
         // Repeat while work is found: more photos may arrive during a batch.
         for (round in 0 until MAX_ROUNDS) {
             val now = System.currentTimeMillis()
-            val photos = CameraSource.since(ctx.contentResolver, settings.watermarkSec)
+            val photos = CameraSource.since(ctx.contentResolver, maxOf(settings.watermarkSec, settings.scanFromSec))
             if (photos.isEmpty()) break
-            val records = dao.getAll(photos.map { it.id }).associateBy { it.sourceId }
+            // Chunked: SQLite limits the number of variables in one IN (...) list.
+            val records = photos.map { it.id }.chunked(500).flatMap { dao.getAll(it) }.associateBy { it.sourceId }
+            if (round == 0) advanceScanWindow(settings, photos, records, now)
 
             val ready = ArrayList<Pair<CameraSource.Photo, ConversionRunner.Mode>>()
             for (p in photos) {
@@ -156,6 +158,16 @@ object Scanner {
         val strings = uris.map { it.toString() }
         if (strings.any { it.substringAfterLast('/').toLongOrNull() == null }) return false
         return AppDatabase.get(context).conversions().countByOutputUri(strings) == strings.toSet().size
+    }
+
+    /**
+     * Moves the start of future scans past photos that need no more attention: finished more
+     * than [ScanPolicy.REDO_WINDOW_SEC] ago. Keeps scans small however large the library grows.
+     * Never passes an unfinished photo, so nothing taken while paused or failing is skipped.
+     */
+    private fun advanceScanWindow(settings: Settings, photos: List<CameraSource.Photo>, records: Map<Long, ConversionRecord>, now: Long) {
+        val from = ScanPolicy.scanFrom(photos.map { it.dateAddedSec to records[it.id]?.status }, now)
+        if (from > settings.scanFromSec) settings.scanFromSec = from
     }
 
     private fun gate(ctx: Context, settings: Settings, manual: Boolean): ScanPolicy.Gate = ScanPolicy.gate(

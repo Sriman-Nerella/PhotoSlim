@@ -1,5 +1,6 @@
 package com.photoslim.work
 
+import com.photoslim.util.TAG
 import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
@@ -18,7 +19,7 @@ class KickWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val ownOutputOnly = reason == "content-trigger" &&
             Scanner.onlyOwnOutput(applicationContext, triggeredContentUris)
         if (ownOutputOnly) {
-            Log.d("PhotoSlim", "content trigger: only our own HEICs changed, no scan")
+            Log.d(TAG, "content trigger: only our own HEICs changed, no scan")
         } else {
             Scheduler.requestScan(applicationContext, reason)
         }
